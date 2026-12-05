@@ -12,6 +12,7 @@
   ];
   const $ = id => document.getElementById(id);
   const art = window.bananaArt;
+  const victory = window.MonkeyVictory.create();
   const audio = $("voice");
   const effectsAudio = $("effect-audio");
   const storageKey = "meridian-banana-hunt-v1";
@@ -45,7 +46,17 @@
   }
 
   function playWinEffect() {
-    lessonEffect(winEffect);
+    if (!lessonEffect(winEffect)) return Promise.resolve();
+    return new Promise(resolve => {
+      const events = ["ended", "error", "pause"];
+      const finish = () => {
+        clearTimeout(timer);
+        for (const event of events) effectsAudio.removeEventListener(event, finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, 2000);
+      for (const event of events) effectsAudio.addEventListener(event, finish);
+    });
   }
 
   function lessonEffect(src) {
@@ -145,6 +156,7 @@
     lesson = null;
     stopVoice();
     effectsAudio.pause();
+    victory.close();
     $("reaction").hidden = true;
     $("combo").hidden = true;
     $("sound-cameo").hidden = true;
@@ -330,7 +342,8 @@
     $("instruction").textContent = "Ещё немного — найди слово";
   }
 
-  async function reward(state, combo) {
+  async function reward(state) {
+    if (round !== state || phase === "reward") return;
     setPhase("reward");
     $("combo").hidden = true;
     progress = Math.max(progress, state.level + 1);
@@ -339,11 +352,14 @@
     const last = state.level === decks.length - 1;
     const golden = last && rounds[roundId].golden;
     move(state, golden ? "gold" : "win");
-    flash("reward", golden ? "Золотой банан!" : last ? "Ура! Бананы!" : "Бананы!");
-    playWinEffect();
-    await Promise.all([delay(1340), combo ? speak("fantastic-take-1") : Promise.resolve()]);
-    if (round !== state) return;
-    $("reaction").hidden = true;
+    const finished = await victory.show({
+      golden, last,
+      audio: async () => {
+        await playWinEffect();
+        if (round === state) await speak(golden ? "fantastic-take-1" : "well-done");
+      }
+    });
+    if (!finished || round !== state) return;
     await delay(185);
     if (round !== state) return;
     if (state.level < decks.length - 1) {
@@ -383,7 +399,8 @@
       setTimeout(() => tile.classList.remove("wrong"), 360);
     }
     const combo = correct && state.streak % 3 === 0;
-    move(state, combo ? "combo" : correct ? "yes" : "no");
+    const summit = correct && state.height === state.goal;
+    if (!summit) move(state, combo ? "combo" : correct ? "yes" : "no");
     $("status").textContent = correct ? (combo ? "Три подряд! Отлично!" : "Верно! Макака выше.") : "Попробуй ещё раз.";
     flash(correct ? "yes" : "no", correct ? "YES!" : "NO!");
     if (combo) $("combo").hidden = false;
@@ -394,10 +411,11 @@
     if (correct) popTile(tile);
     await feedbackVoice;
     if (round !== state) return;
-    if (correct && state.height === state.goal) {
+    if (summit) {
       if (state.sound) for (const block of $("board").querySelectorAll(".word:not(.gone):not(.correct)")) popTile(block);
-      await delay(325);
-      if (round === state) void reward(state, combo);
+      move(state, "yes");
+      await delay(motion.matches ? 0 : 360);
+      if (round === state) void reward(state);
       return;
     }
     $("combo").hidden = true;
