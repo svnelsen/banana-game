@@ -19,6 +19,20 @@
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const winEffect = window.roundAudio.effectWin;
+  const climbSounds = {
+    jump: "audio/effects/climb-jump.wav", slide: "audio/effects/climb-slide.wav",
+    summit: "audio/effects/climb-summit.wav", land: window.roundAudio["effect-pop"]
+  };
+  const warmClimbSounds = Object.fromEntries(Object.entries(climbSounds).map(([name, src]) => {
+    const clip = new Audio(src);
+    clip.preload = "auto";
+    return [name, clip];
+  }));
+  const climb = window.MonkeyClimb.create({
+    panel: $("climb"), monkey: $("monkey"), rungs: $("rungs"), steps: $("steps"),
+    sparks: $("climb-sparks"), pose: art.pose, reducedMotion: motion,
+    effect: name => playEffect(warmClimbSounds[name].src, .35)
+  });
 
   let progress = 0;
   let completed = {};
@@ -45,8 +59,8 @@
     $("effects").querySelector("span").textContent = effects ? "✓" : "×";
   }
 
-  function playWinEffect() {
-    if (!lessonEffect(winEffect)) return Promise.resolve();
+  function playEffect(src, volume = 1) {
+    if (!src || !effects || !audio.paused) return Promise.resolve();
     return new Promise(resolve => {
       const events = ["ended", "error", "pause"];
       const finish = () => {
@@ -56,14 +70,17 @@
       };
       const timer = setTimeout(finish, 2000);
       for (const event of events) effectsAudio.addEventListener(event, finish);
+      lessonEffect(src, volume)?.catch(finish);
     });
   }
 
-  function lessonEffect(src) {
-    if (!src || !effects || !audio.paused) return false;
+  function lessonEffect(src, volume = 1) {
+    if (!src || !effects || !audio.paused) return;
     effectsAudio.src = src;
-    void effectsAudio.play().catch(() => {});
-    return true;
+    effectsAudio.volume = volume;
+    const playing = effectsAudio.play();
+    void playing.catch(() => {});
+    return playing;
   }
 
   function stopVoice() {
@@ -137,19 +154,6 @@
     $("layout").classList.toggle("single", $("climb").hidden);
   }
 
-  function move(state, reaction = "idle") {
-    const ratio = state ? state.height / state.goal : 0;
-    const monkey = $("monkey");
-    monkey.style.setProperty("--rise", (ratio * 53) + "%");
-    monkey.classList.remove("jump", "drop");
-    if (reaction === "combo" || reaction === "win" || reaction === "gold") monkey.classList.add("jump");
-    if (reaction === "no") monkey.classList.add("drop");
-    art.pose(reaction);
-    $("steps").textContent = state ? state.height + " / " + state.goal : "";
-    $("climb").setAttribute("aria-label", state ? "Макака · " + state.height + " из " + state.goal + " ступеней" : "Макака у пальмы");
-    [...$("rungs").children].forEach((rung, i) => rung.classList.toggle("lit", i <= (state?.height || 0)));
-  }
-
   function menu() {
     round = null;
     lesson?.dispose();
@@ -162,7 +166,7 @@
     $("sound-cameo").hidden = true;
     setPhase("menu");
     view("lobby");
-    move(null);
+    climb.reset(null);
     paintLobby();
     $("round-list").querySelector("button")?.focus({preventScroll:true});
   }
@@ -230,9 +234,8 @@
     $("hunt-theme").textContent = roundId === 2 ? "A_E" : roundId === 4 ? "I_E" : "A_E · I_E";
     $("instruction").textContent = sound ? "Найди все слова с этим звуком" : "Послушай и найди слово";
     trail(level);
-    $("rungs").replaceChildren(...Array.from({length: state.goal + 1}, () => document.createElement("i")));
     buildBoard(words);
-    move(state);
+    climb.reset(state);
     chooseNext(state);
     setPhase("prompt");
     if (intro) await speak(sound ? "find-all-the-words-with-this-sound" : "listen-and-find");
@@ -351,11 +354,11 @@
     save();
     const last = state.level === decks.length - 1;
     const golden = last && rounds[roundId].golden;
-    move(state, golden ? "gold" : "win");
+    art.pose(golden ? "gold" : "win");
     const finished = await victory.show({
       golden, last,
       audio: async () => {
-        await playWinEffect();
+        await playEffect(winEffect);
         if (round === state) await speak(golden ? "fantastic-take-1" : "well-done");
       }
     });
@@ -400,21 +403,20 @@
     }
     const combo = correct && state.streak % 3 === 0;
     const summit = correct && state.height === state.goal;
-    if (!summit) move(state, combo ? "combo" : correct ? "yes" : "no");
+    const movement = climb.move(state.height, summit ? "win" : combo ? "combo" : correct ? "yes" : "no", summit);
     $("status").textContent = correct ? (combo ? "Три подряд! Отлично!" : "Верно! Макака выше.") : "Попробуй ещё раз.";
-    flash(correct ? "yes" : "no", correct ? "YES!" : "NO!");
     if (combo) $("combo").hidden = false;
-    const feedbackVoice = speak(correct ? "yes" : "no");
-    await delay(correct ? 1290 : 850);
+    const feedbackVoice = movement.then(() => {
+      if (round !== state) return;
+      flash(correct ? "yes" : "no", correct ? "YES!" : "NO!");
+      return speak(correct ? "yes" : "no");
+    });
+    await Promise.all([delay(correct ? 1290 : 850), feedbackVoice]);
     if (round !== state) return;
     $("reaction").hidden = true;
     if (correct) popTile(tile);
-    await feedbackVoice;
-    if (round !== state) return;
     if (summit) {
       if (state.sound) for (const block of $("board").querySelectorAll(".word:not(.gone):not(.correct)")) popTile(block);
-      move(state, "yes");
-      await delay(motion.matches ? 0 : 360);
       if (round === state) void reward(state);
       return;
     }
@@ -432,7 +434,7 @@
       }
       chooseNext(state);
     }
-    move(state);
+    art.pose("idle");
     await prompt(state, keyboard);
     if (round === state && !correct && state.errors >= 2) hint(state);
   }

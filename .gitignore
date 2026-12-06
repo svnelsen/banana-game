@@ -16,7 +16,8 @@
 !/assets/Fredoka.ttf
 !/assets/Fredoka-OFL.txt
 !/assets/meridian-emcoin.png
-!/assets/monkey_win.webp
+!/assets/monkey_win_*
+!/monkey-climb.js
 !/audio/
 !/audio/words/
 !/audio/phonemes/
@@ -24,3 +25,4 @@
 !/audio/sentences/
 !/audio/effects/
 !/audio/*/*.mp3
+!/audio/effects/climb-*.wav
