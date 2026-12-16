@@ -157,16 +157,9 @@ window.bananaLessons = (() => {
       const longness = word.endsWith("e");
       const units = [...word].slice(0,longness ? -1 : undefined);
       if (reveal) nodes.forEach(node => {node.style.visibility="hidden";});
-      for (let i=0;i<units.length;i++) {
-        if (!alive()) return;
-        const node=nodes[i];
-        node.style.visibility="";
-        await play(phoneme(units[i],longness),()=>node.classList.add("lit"));
-        node.classList.remove("lit");
-      }
-      if (!alive()) return;
-      await play(word,()=>nodes.forEach(node=>node.classList.add("lit")));
-      nodes.forEach(node=>node.classList.remove("lit"));
+      const steps=units.map((letter,i)=>MeridianBlend.cue(phoneme(letter,longness),[nodes[i]],'lit',false,()=>{nodes[i].style.visibility=''}));
+    steps.push(MeridianBlend.cue(word,[...nodes],'lit',true));
+    if(!await MeridianBlend.play(steps) && alive()) say("Звук не запустился. Попробуй ещё раз.");
     }
 
     async function wake(before, after, origin = wizard.element.getBoundingClientRect()) {

@@ -84,6 +84,7 @@
   }
 
   function stopVoice() {
+    MeridianBlend.cancel();
     cancelVoice?.();
     audio.pause();
   }
